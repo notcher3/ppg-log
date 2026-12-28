@@ -48,7 +48,8 @@ The following environment variables are provided to help customize pipeline beha
 | `PROMPT_START_DIR` | Start path for UI file/dir prompt | `'.'`        |
 
 ### `ppglog single`
-Process a single FlySight log file.
+Select the V1 `YY-MM-DD/HH-MM-SS.CSV` file or the V2 `YY-MM-DD/HH-MM-SS/TRACK.CSV` file.
+Keep the device's directory layout so the log date and time can be read from the path.
 #### Input Parameters
 | Parameter              | Description                                                                  | Type         | Default    |
 |------------------------|------------------------------------------------------------------------------|--------------|------------|
@@ -65,7 +66,8 @@ Process a single FlySight log file.
 2. If `None`, the summary plot will not be saved
 
 ### `ppglog batch`
-Batch process a directory of FlySight log files.
+Batch process a directory of FlySight log files. To include V2 sessions under a date folder,
+use `--log-pattern "**/*.CSV"`. The companion `SENSOR.CSV` files are skipped.
 #### Input Parameters
 | Parameter              | Description                                                      | Type         | Default    |
 |------------------------|------------------------------------------------------------------|--------------|------------|
