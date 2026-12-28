@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 from pandas.api import types as pdt
 
-from ppg_log import parser
+from ppg_log import metrics, parser
 from tests import checks
 
 SAMPLE_DATA_DIR = Path(__file__).parent / "sample_data"
@@ -41,6 +41,38 @@ def test_log_parse() -> None:
     for col_name, pd_type_check in DERIVED_COLS.items():
         checks.is_col(flight_data, col_name)
         checks.is_dtype(flight_data, col_name, pd_type_check)
+
+
+def test_v2_tracks(tmp_path: Path) -> None:
+    for start in ("04-20-00", "10-10-00"):
+        folder = tmp_path / "24-04-20" / start
+        folder.mkdir(parents=True)
+        (folder / "SENSOR.CSV").write_text("not a GPS track")
+        (folder / "TRACK.CSV").write_text(
+            "$FLYS,1\n"
+            "$VAR,FIRMWARE_VER,v2024.05.25\n"
+            "$VAR,DEVICE_ID,test-device\n"
+            "$VAR,SESSION_ID,test-session\n"
+            "$COL,GNSS,time,lat,lon,hMSL,velN,velE,velD,hAcc,vAcc,sAcc,numSV\n"
+            "$UNIT,GNSS,,deg,deg,m,m/s,m/s,m/s,m,m,m/s,\n"
+            "$DATA\n"
+            f"$GNSS,2024-04-20T{start.replace('-', ':')}.000Z,0,0,100,3,4,0,1,1,1,8\n"
+            f"$GNSS,2024-04-20T{start.replace('-', ':')}.500Z,0,0,101,0,0,0,1,1,1,8\n"
+        )
+
+    logs = parser.batch_load_flysight(tmp_path, pattern="**/*.CSV")
+    assert set(logs["24-04-20"]) == {"04-20-00", "10-10-00"}
+    track = logs["24-04-20"]["04-20-00"]
+    assert track["elapsed_time"].tolist() == [0.0, 0.5]
+    assert track["groundspeed"].tolist() == [5.0, 0.0]
+    assert pdt.is_datetime64_any_dtype(track["time"])
+
+    flights = metrics.batch_process(tmp_path, log_pattern="**/*.CSV", classify_segments=False)
+    assert sorted(log.log_datetime for log in flights) == [
+        dt.datetime(2024, 4, 20, 4, 20),
+        dt.datetime(2024, 4, 20, 10, 10),
+    ]
+    assert parser.logpath2datetime(folder / "TRACK.CSV") == dt.datetime(2024, 4, 20, 10, 10)
 
 
 def test_batch_log_parse() -> None:
