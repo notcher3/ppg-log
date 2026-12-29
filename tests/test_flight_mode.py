@@ -133,3 +133,13 @@ def test_flight_classification(data_mapping: DataTruthMap) -> None:
             checks.segment_isclose(
                 flight_segment, truth_segment, idx_tol=IDX_TOL, duration_tol=DURATION_TOL
             )
+
+
+@pytest.mark.parametrize("elapsed", [[0.0], [0.0, 44.5, 45.0]])
+def test_single_sample_after_trim_has_no_segments(elapsed: list[float]) -> None:
+    data = pd.DataFrame({"elapsed_time": elapsed, "groundspeed": [5.0] * len(elapsed)})
+    log = metrics.generate_flight_metrics(PARTIAL_LOG(flight_data=data))
+
+    assert log.metadata.flight_segments is None
+    assert log.metadata.n_flight_segments == 0
+    assert log.metadata.total_flight_time == dt.timedelta()
