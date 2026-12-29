@@ -1,10 +1,11 @@
 import datetime as dt
 from pathlib import Path
 
+import peewee as pw
 import pytest
 from pandas.api import types as pdt
 
-from ppg_log import metrics, parser
+from ppg_log import db, metrics, parser
 from tests import checks
 
 SAMPLE_DATA_DIR = Path(__file__).parent / "sample_data"
@@ -43,9 +44,11 @@ def test_log_parse() -> None:
         checks.is_dtype(flight_data, col_name, pd_type_check)
 
 
-def test_v2_tracks(tmp_path: Path) -> None:
+@pytest.fixture
+def v2_day(tmp_path: Path) -> Path:
+    day = tmp_path / "24-04-20"
     for start in ("04-20-00", "10-10-00"):
-        folder = tmp_path / "24-04-20" / start
+        folder = day / start
         folder.mkdir(parents=True)
         (folder / "SENSOR.CSV").write_text("not a GPS track")
         (folder / "TRACK.CSV").write_text(
@@ -60,19 +63,59 @@ def test_v2_tracks(tmp_path: Path) -> None:
             f"$GNSS,2024-04-20T{start.replace('-', ':')}.500Z,0,0,101,0,0,0,1,1,1,8\n"
         )
 
-    logs = parser.batch_load_flysight(tmp_path, pattern="**/*.CSV")
+    return day
+
+
+def test_v2_tracks(v2_day: Path) -> None:
+    logs = parser.batch_load_flysight(v2_day, pattern="**/*.CSV")
     assert set(logs["24-04-20"]) == {"04-20-00", "10-10-00"}
     track = logs["24-04-20"]["04-20-00"]
     assert track["elapsed_time"].tolist() == [0.0, 0.5]
     assert track["groundspeed"].tolist() == [5.0, 0.0]
     assert pdt.is_datetime64_any_dtype(track["time"])
 
-    flights = metrics.batch_process(tmp_path, log_pattern="**/*.CSV", classify_segments=False)
+    flights = metrics.batch_process(v2_day, log_pattern="**/*.CSV")
     assert sorted(log.log_datetime for log in flights) == [
         dt.datetime(2024, 4, 20, 4, 20),
         dt.datetime(2024, 4, 20, 10, 10),
     ]
-    assert parser.logpath2datetime(folder / "TRACK.CSV") == dt.datetime(2024, 4, 20, 10, 10)
+    track_path = v2_day / "10-10-00" / "TRACK.CSV"
+    assert parser.logpath2datetime(track_path) == dt.datetime(2024, 4, 20, 10, 10)
+
+
+def test_v2_batch_ignores_events_and_processed_exports(v2_day: Path) -> None:
+    session = v2_day / "10-10-00"
+    (session / "EVENT.CSV").write_text(
+        "$FLYS,1\n$VAR,DEVICE_ID,test-device\n$COL,EVNT,time,description\n$UNIT,EVNT,s,\n$DATA\n"
+    )
+    (session / "archive.CSV").mkdir()
+    export = session / "device" / "session"
+    export.mkdir(parents=True)
+    (export / "device_info.json").write_text("{}")
+    (export / "IMU.CSV").write_text("accelerometer data")
+    (export / "TRACK.CSV").write_text("processed track")
+
+    logs = parser.batch_load_flysight(v2_day, pattern="**/*.CSV")
+    assert set(logs["24-04-20"]) == {"04-20-00", "10-10-00"}
+    assert len(metrics.batch_process(v2_day, log_pattern="**/*.CSV")) == 2
+
+
+def test_v2_relative_paths_preserve_session_dates(
+    v2_day: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(v2_day)
+    flights = metrics.batch_process(Path("."), log_pattern="*/TRACK.CSV")
+    database = pw.SqliteDatabase(":memory:")
+    with database.bind_ctx([db.FlightLogEntry]), database:
+        database.create_tables([db.FlightLogEntry])
+        db.bulk_insert(flights)
+        assert sorted(row.flight_datetime for row in db.FlightLogEntry.select()) == [
+            dt.datetime(2024, 4, 20, 4, 20),
+            dt.datetime(2024, 4, 20, 10, 10),
+        ]
+
+    monkeypatch.chdir(v2_day / "04-20-00")
+    assert parser.logpath2datetime(Path("TRACK.CSV")) == dt.datetime(2024, 4, 20, 4, 20)
 
 
 def test_batch_log_parse() -> None:

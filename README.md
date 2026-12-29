@@ -66,8 +66,10 @@ Keep the device's directory layout so the log date and time can be read from the
 2. If `None`, the summary plot will not be saved
 
 ### `ppglog batch`
-Batch process a directory of FlySight log files. To include V2 sessions under a date folder,
-use `--log-pattern "**/*.CSV"`. The companion `SENSOR.CSV` files are skipped.
+Batch process a directory of FlySight log files. From a date directory, run
+`ppglog batch --log-dir . --log-pattern "*/TRACK.CSV"` for V2 sessions only.
+Use `--log-pattern "**/*.CSV"` to include both V1 and V2 logs. Batch processing skips
+`EVENT.CSV`, `SENSOR.CSV`, and CSV exports in folders containing `device_info.json`.
 #### Input Parameters
 | Parameter              | Description                                                      | Type         | Default    |
 |------------------------|------------------------------------------------------------------|--------------|------------|

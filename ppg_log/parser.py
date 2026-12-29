@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import os
 import typing as t
 import xml.etree.ElementTree as ETree
 from collections import defaultdict
@@ -34,15 +35,22 @@ def _calc_derived_vals(flight_log: pd.DataFrame, skip_gs: bool = False) -> pd.Da
 
 def log_date_time(filepath: Path) -> tuple[str, str]:
     """Return the date and time from a V1 filename or a V2 session directory."""
+    # Preserve the session folders even when running from inside one of them.
+    filepath = Path(os.path.abspath(filepath))
     if filepath.name.upper() == "TRACK.CSV":
         return filepath.parent.parent.name, filepath.parent.name
     return filepath.parent.stem, filepath.stem
 
 
 def iter_log_files(top_dir: Path, pattern: str) -> t.Iterator[Path]:
-    """Omit the FlySight V2 sensor stream when globbing for flight logs."""
+    """Exclude FlySight V2 companion streams and pyflysight exports from batch input."""
     for path in top_dir.glob(pattern):
-        if path.name.upper() != "SENSOR.CSV":
+        if path.name.upper() in {"EVENT.CSV", "SENSOR.CSV"}:
+            continue
+        # pyflysight also writes a processed TRACK.CSV alongside device_info.json.
+        if path.suffix.upper() == ".CSV" and (path.parent / "device_info.json").is_file():
+            continue
+        if path.is_file():
             yield path
 
 
